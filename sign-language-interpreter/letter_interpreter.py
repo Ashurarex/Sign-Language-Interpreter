@@ -32,6 +32,27 @@ X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_
 model = LogisticRegression(max_iter=200)
 model.fit(X_train, y_train)
 
+def draw_transparent_rect(img, x, y, w, h, color, alpha=0.5):
+    overlay = img.copy()
+    cv2.rectangle(overlay, (x, y), (x + w, y + h), color, cv2.FILLED)
+    cv2.addWeighted(overlay, alpha, img, 1 - alpha, 0, img)
+
+def draw_focus_corners(img, p1, p2, color=(0, 255, 0), length=20, thickness=3):
+    x1, y1 = p1
+    x2, y2 = p2
+    # Top-left
+    cv2.line(img, (x1, y1), (x1 + length, y1), color, thickness)
+    cv2.line(img, (x1, y1), (x1, y1 + length), color, thickness)
+    # Top-right
+    cv2.line(img, (x2, y1), (x2 - length, y1), color, thickness)
+    cv2.line(img, (x2, y1), (x2, y1 + length), color, thickness)
+    # Bottom-left
+    cv2.line(img, (x1, y2), (x1 + length, y2), color, thickness)
+    cv2.line(img, (x1, y2), (x1, y2 - length), color, thickness)
+    # Bottom-right
+    cv2.line(img, (x2, y2), (x2 - length, y2), color, thickness)
+    cv2.line(img, (x2, y2), (x2, y2 - length), color, thickness)
+
 def speech(text):
     '''
     Converts a piece of text into speech using pyGame and gTTS libraries
@@ -101,10 +122,12 @@ def main():
             #Initialize landmark list
             lmlist = landmarks[0][1]
 
-            #Finds the highest and lowest points of each hand to draw the rectangle around the hand
+            # Finds the highest and lowest points of each hand to draw the rectangle around the hand
             p1 = (min(lmlist[x][1] for x in range(len(lmlist))) - 25, min(lmlist[x][2] for x in range(len(lmlist))) - 25)
             p2 = (max(lmlist[x][1] for x in range(len(lmlist))) + 25, max(lmlist[x][2] for x in range(len(lmlist))) + 25)
-            cv2.rectangle(img, p1, p2, (0, 255, 0), 3)
+            
+            # Clean, professional focus corners instead of a full box
+            draw_focus_corners(img, p1, p2, color=(0, 255, 0), length=25, thickness=2)
 
             #Creates a location vector based on the coordiantes from the landmark list
             location_vector = np.array([coord for lm in lmlist for coord in lm[1:3]]).reshape(1, -1)
@@ -154,9 +177,17 @@ def main():
             sentence_builder.add_word(completed_word)
             print(f"Sentence: {sentence_builder.get_sentence()}")
             
-        # Display current word progress (removed text from UI as requested)
+        # --- Interactive HUD ---
+        h, w, _ = img.shape
+        
+        # Current Sentence (Bottom)
+        current_sentence = sentence_builder.get_sentence()
+        if current_sentence:
+            # Draw a sleek transparent background bar for readability
+            draw_transparent_rect(img, 0, h - 60, w, 60, (0, 0, 0), 0.7)
+            cv2.putText(img, current_sentence, (20, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2, cv2.LINE_AA)
 
-        #Show the image
+        # Show the image
         cv2.imshow("Image", img)
 
 
