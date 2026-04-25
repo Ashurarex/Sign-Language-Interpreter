@@ -11,6 +11,21 @@ import warnings
 # Ignore all warnings
 warnings.filterwarnings("ignore")
 
+import numpy as np
+
+def normalize(lmlist):
+    coords = np.array([[lm[1], lm[2]] for lm in lmlist])
+
+    # center using wrist (landmark 0)
+    coords = coords - coords[0]
+
+    # scale normalization
+    scale = np.linalg.norm(coords)
+    if scale > 0:
+        coords = coords / scale
+
+    return coords.flatten()
+
 #Read and process data
 data = pd.read_csv('sign_language.csv')
 data = data.loc[:, ~data.columns.str.contains('^Unnamed')]

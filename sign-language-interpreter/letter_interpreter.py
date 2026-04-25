@@ -14,6 +14,10 @@ import warnings
 # Ignore all warnings
 warnings.filterwarnings("ignore")
 
+from word_builder import WordBuilder
+from sentence_builder import SentenceBuilder
+from speech_system import SpeechSystem
+
 #Read and process data
 data = pd.read_csv('hand_signals.csv')
 data = data.loc[:, ~data.columns.str.contains('^Unnamed')]
@@ -69,11 +73,10 @@ def main():
     signal_data = {}
     cap = cv2.VideoCapture(0)
     detector = hdm.handDetector()
-    letters = [0]
-    word = ''
-    words = []
-    start = time.time()
-    end = time.time()
+    
+    word_builder = WordBuilder(stabilization_frames=20, pause_frames=30)
+    sentence_builder = SentenceBuilder()
+    speech_system = SpeechSystem(debounce_time=2.0)
 
     #While loop for running the interpreter
     while True:
@@ -88,38 +91,20 @@ def main():
         
         #Confidence threshold for Regressor model
         confidence_threshold = .7
-
-        #Checks if hands aren't detected
-        if not landmarks:
-
-            #Starts inactivity timer
-            start = time.time()
-            idle_timer = start-end
-
-            #Checks if inactivity timer has exceeded three seconds
-            if idle_timer >= 3 and word != '':
-
-                #Checks if there is a word to dictate
-                if word[-1] != ' ':
-                    
-                    #Dictates the word and adds it to the words list
-                    speech(word)
-                    words.append(word)
-                    word =word + ' '
+        
+        predicted_letter = None
+        confidence = 0.0
 
         #Checks if there is only one hand detected
         if landmarks and len(landmarks) == 1:
             
             #Initialize landmark list
             lmlist = landmarks[0][1]
-            
-            #Stops inactivity timer 
-            end = time.time()
 
             #Finds the highest and lowest points of each hand to draw the rectangle around the hand
             p1 = (min(lmlist[x][1] for x in range(len(lmlist))) - 25, min(lmlist[x][2] for x in range(len(lmlist))) - 25)
             p2 = (max(lmlist[x][1] for x in range(len(lmlist))) + 25, max(lmlist[x][2] for x in range(len(lmlist))) + 25)
-            cv2.rectangle(img, p1, p2, (255,255,255), 3)
+            cv2.rectangle(img, p1, p2, (0, 255, 0), 3)
 
             #Creates a location vector based on the coordiantes from the landmark list
             location_vector = np.array([coord for lm in lmlist for coord in lm[1:3]]).reshape(1, -1)
@@ -129,36 +114,61 @@ def main():
             max_prob = np.max(probabilities)
             if max_prob > confidence_threshold:
                 predicted_letter = model.predict(location_vector)[0]
-                if predicted_letter == letters[-1]:
-                    letters.append(predicted_letter)
-                else:
-                    letters = [predicted_letter]
-                cv2.putText(img, predicted_letter, (p1[0], p1[1] - 10), cv2.QT_FONT_NORMAL, 3, (255, 255, 255), 3)
+                confidence = max_prob
+                # Reduced font size from 2 to 1.5, and thickness to 2
+                cv2.putText(img, predicted_letter, (p1[0], p1[1] - 15), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 255, 0), 2, cv2.LINE_AA)
             
-            #If the same letter has been displayed for 20 frames, add it to the word
-            if len(letters) == 20:
-                word = word + letters[0]
-                letters = [0]
-                print(word)
+            #If c is pressed, capture the location of all the landmarks
+            if key == ord('c') and lmlist:
+                for item in lmlist:
+                    if f'{item[0]}x' in signal_data:
+                        signal_data[f'{item[0]}x'].append(item[1])
+                    else:
+                        signal_data[f'{item[0]}x'] = [item[1]]
+                    if f'{item[0]}y' in signal_data:
+                        signal_data[f'{item[0]}y'].append(item[2])
+                    else:
+                        signal_data[f'{item[0]}y'] = [item[2]]
+        
+        # Process frame through WordBuilder
+        word_completed, completed_word, current_word_progress, progress = word_builder.process_frame(
+            predicted_letter, confidence, threshold=confidence_threshold
+        )
+        
+        # Draw a visual progress bar (timer) for the letter input if hands are detected
+        if landmarks and len(landmarks) == 1 and progress > 0.0:
+            bar_w = 60
+            bar_h = 6
+            bar_x = p1[0]
+            bar_y = p1[1] - 8
+            # Background of progress bar
+            cv2.rectangle(img, (bar_x, bar_y), (bar_x + bar_w, bar_y + bar_h), (0, 50, 0), cv2.FILLED)
+            # Filled progress
+            cv2.rectangle(img, (bar_x, bar_y), (bar_x + int(bar_w * progress), bar_y + bar_h), (0, 255, 0), cv2.FILLED)
+        
+        if word_completed:
+            print(f"Word completed: {completed_word}")
+            # Speak the word
+            speech_system.speak(completed_word)
+            # Add to sentence
+            sentence_builder.add_word(completed_word)
+            print(f"Sentence: {sentence_builder.get_sentence()}")
+            
+        # Display current word progress (removed text from UI as requested)
 
         #Show the image
         cv2.imshow("Image", img)
 
-        #If c is pressed, capture the location of all the landmarks
-        if key == ord('c') and lmlist:
-            for item in lmlist:
-                if f'{item[0]}x' in signal_data:
-                    signal_data[f'{item[0]}x'].append(item[1])
-                else:
-                    signal_data[f'{item[0]}x'] = [item[1]]
-                if f'{item[0]}y' in signal_data:
-                    signal_data[f'{item[0]}y'].append(item[2])
-                else:
-                    signal_data[f'{item[0]}y'] = [item[2]]
-        
-        #If 1 is pressed, stop the program
+
+        #If q is pressed, stop the program
         if key == ord('q'):
             break
+            
+        #If r is pressed, reset the sentence
+        if key == ord('r'):
+            sentence_builder.reset()
+            print("Sentence Reset")
+
         
     #Adds the data to the DataFrame if there is data to be added
     if signal_data:

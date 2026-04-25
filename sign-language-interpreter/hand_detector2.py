@@ -112,7 +112,7 @@ class handDetector():
                         
                         #Optionally draws the location of each landmark
                         if draw:
-                            cv2.circle(img, (center_x,center_y), 5, (255,255,255), cv2.FILLED)
+                            cv2.circle(img, (center_x,center_y), 5, (0, 255, 0), cv2.FILLED, cv2.LINE_AA)
                     
                     #Adds the handedness and landmark list to the larger list of landmarks
                     all_landmarks.append((classification.label, landmark_list))
